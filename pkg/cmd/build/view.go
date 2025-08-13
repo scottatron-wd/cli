@@ -18,6 +18,7 @@ import (
 	buildkite "github.com/buildkite/go-buildkite/v4"
 	"github.com/pkg/browser"
 	"github.com/spf13/cobra"
+	"github.com/go-git/go-git/v5/plumbing"
 )
 
 func NewCmdBuildView(f *factory.Factory) *cobra.Command {
@@ -111,7 +112,15 @@ func NewCmdBuildView(f *factory.Factory) *cobra.Command {
 				}
 			}
 
+			// If we have a commit value, attempt to resolve it to a full SHA via the git repo
 			if commit != "" {
+				if f.GitRepository != nil {
+					if hash, err := f.GitRepository.ResolveRevision(plumbing.Revision(commit)); err == nil {
+						commit = hash.String()
+					} else if len(commit) != 40 {
+						fmt.Fprintf(cmd.ErrOrStderr(), "warning: could not resolve commit %q to a full SHA; results may not match\n", commit)
+					}
+				}
 				short := commit
 				if len(short) > 12 {
 					short = short[:12]
