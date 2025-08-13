@@ -3,8 +3,10 @@ package build
 import (
 	"fmt"
 	"sync"
+	"time"
 
 	"github.com/MakeNowJust/heredoc"
+	bkbuild "github.com/buildkite/cli/v3/internal/build"
 	"github.com/buildkite/cli/v3/internal/build/models"
 	buildResolver "github.com/buildkite/cli/v3/internal/build/resolver"
 	"github.com/buildkite/cli/v3/internal/build/resolver/options"
@@ -22,6 +24,9 @@ func NewCmdBuildView(f *factory.Factory) *cobra.Command {
 	var opts view.ViewOptions
 	var mine bool
 	var branch, user string
+	var commit string
+	var head bool
+	var wait bool
 
 	cmd := &cobra.Command{
 		DisableFlagsInUseLine: true,
@@ -57,6 +62,15 @@ func NewCmdBuildView(f *factory.Factory) *cobra.Command {
 				return err
 			}
 
+			// flag defaults from config for head/wait when not explicitly set
+			// Only override if user did not pass the flag
+			if !cmd.Flags().Changed("head") {
+				head = f.Config.DefaultBuildViewHead()
+			}
+			if !cmd.Flags().Changed("wait") {
+				wait = f.Config.DefaultBuildViewWait()
+			}
+
 			// Resolve pipeline first
 			pipelineRes := pipelineResolver.NewAggregateResolver(
 				pipelineResolver.ResolveFromFlag(opts.Pipeline, f.Config),
@@ -76,15 +90,48 @@ func NewCmdBuildView(f *factory.Factory) *cobra.Command {
 				options.ResolveCurrentUser(cmd.Context(), f),
 			)
 
-			// Resolve build
+			// Resolve build with priority:
+			// 1) explicit positional build arg
+			// 2) commit match (from --commit or --head)
+			// 3) latest build via options (branch/user)
 			buildRes := buildResolver.NewAggregateResolver(
 				buildResolver.ResolveFromPositionalArgument(args, 0, pipelineRes.Resolve, f.Config),
-				buildResolver.ResolveBuildWithOpts(f, pipelineRes.Resolve, optionsResolver...),
 			)
 
-			bld, err := buildRes.Resolve(cmd.Context())
+			// If commit is not set but --head requested, resolve HEAD commit
+			if commit == "" && head {
+				if f.GitRepository != nil {
+					ref, gitErr := f.GitRepository.Head()
+					if gitErr == nil {
+						commit = ref.Hash().String()
+					}
+				}
+			}
+
+			if commit != "" {
+				buildRes = append(buildRes, buildResolver.ResolveByCommit(f, pipelineRes.Resolve, commit, optionsResolver...))
+			}
+
+			buildRes = append(buildRes, buildResolver.ResolveBuildWithOpts(f, pipelineRes.Resolve, optionsResolver...))
+
+			resolveOnce := func() (*bkbuild.Build, error) { return buildRes.Resolve(cmd.Context()) }
+
+			bld, err := resolveOnce()
 			if err != nil {
 				return err
+			}
+			if bld == nil && wait {
+				// wait up to ~30 seconds, polling every second
+				for i := 0; i < 30; i++ {
+					bld, err = resolveOnce()
+					if err != nil {
+						return err
+					}
+					if bld != nil {
+						break
+					}
+					time.Sleep(1 * time.Second)
+				}
 			}
 			if bld == nil {
 				fmt.Fprintf(cmd.OutOrStdout(), "No build found.\n")
@@ -185,9 +232,15 @@ func NewCmdBuildView(f *factory.Factory) *cobra.Command {
 	cmd.Flags().BoolVar(&opts.Web, "web", false, "Open the build in a web browser.")
 	cmd.Flags().StringVar(&branch, "branch", "", "Filter builds to this branch.")
 	cmd.Flags().StringVar(&user, "user", "", "Filter builds to this user. You can use name or email.")
+	cmd.Flags().StringVar(&commit, "commit", "", "Filter to a build with a specific commit SHA (full or prefix).")
+	cmd.Flags().BoolVar(&head, "head", false, "Use the HEAD commit of the current branch (ignored if --commit is set).")
+	cmd.Flags().BoolVar(&wait, "wait", false, "Wait up to 30s for a matching build to appear.")
 	cmd.Flags().StringVar(&opts.Pipeline, "pipeline", "", "The pipeline to view. This can be a {pipeline slug} or in the format {org slug}/{pipeline slug}.\n"+
 		"If omitted, it will be resolved using the current directory.",
 	)
+
+	// --commit and --head should not be used together
+	cmd.MarkFlagsMutuallyExclusive("commit", "head")
 
 	// can only supply --user or --mine
 	cmd.MarkFlagsMutuallyExclusive("mine", "user")

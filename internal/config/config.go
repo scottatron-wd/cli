@@ -199,6 +199,28 @@ func (conf *Config) SetPreferredPipelines(pipelines []pipeline.Pipeline, inGitRe
 	return conf.localConfig.WriteConfig()
 }
 
+// DefaultBuildViewHead returns whether bk build view should default to using the HEAD commit
+// Configuration keys (bool):
+//
+//	user or local: build.view.head
+func (conf *Config) DefaultBuildViewHead() bool {
+	if conf.localConfig.IsSet("build.view.head") {
+		return conf.localConfig.GetBool("build.view.head")
+	}
+	return conf.userConfig.GetBool("build.view.head")
+}
+
+// DefaultBuildViewWait returns whether bk build view should wait by default
+// Configuration keys (bool):
+//
+//	user or local: build.view.wait
+func (conf *Config) DefaultBuildViewWait() bool {
+	if conf.localConfig.IsSet("build.view.wait") {
+		return conf.localConfig.GetBool("build.view.wait")
+	}
+	return conf.userConfig.GetBool("build.view.wait")
+}
+
 func firstNonEmpty(s ...string) string {
 	for _, k := range s {
 		if k != "" {
