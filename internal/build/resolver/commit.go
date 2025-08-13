@@ -2,7 +2,6 @@ package resolver
 
 import (
 	"context"
-	"strings"
 
 	"github.com/buildkite/cli/v3/internal/build"
 	"github.com/buildkite/cli/v3/internal/build/resolver/options"
@@ -23,8 +22,10 @@ func ResolveByCommit(f *factory.Factory, pipelineRes pipelineResolver.PipelineRe
 			return nil, nil
 		}
 
+		// Ask the API to filter by commit directly
 		opts := &buildkite.BuildsListOptions{
-			ListOptions: buildkite.ListOptions{PerPage: 50, Page: 1},
+			ListOptions: buildkite.ListOptions{PerPage: 1, Page: 1},
+			Commit:      commit,
 		}
 		for _, opt := range listOpts {
 			if err := opt(opts); err != nil {
@@ -33,27 +34,14 @@ func ResolveByCommit(f *factory.Factory, pipelineRes pipelineResolver.PipelineRe
 		}
 
 		org := f.Config.OrganizationSlug()
-		for {
-			builds, resp, err := f.RestAPIClient.Builds.ListByPipeline(ctx, org, pipeline.Name, opts)
-			if err != nil {
-				return nil, err
-			}
-			for _, b := range builds {
-				if b.Commit == commit || strings.HasPrefix(b.Commit, commit) {
-					return &build.Build{Organization: org, Pipeline: pipeline.Name, BuildNumber: b.Number}, nil
-				}
-			}
-
-			// Pagination: advance if there might be more pages
-			if resp != nil && resp.NextPage > 0 {
-				opts.Page = resp.NextPage
-				continue
-			}
-			if len(builds) == 0 {
-				return nil, nil
-			}
-			// If API doesn't provide NextPage, increment until empty (fallback)
-			opts.Page++
+		builds, _, err := f.RestAPIClient.Builds.ListByPipeline(ctx, org, pipeline.Name, opts)
+		if err != nil {
+			return nil, err
 		}
+		if len(builds) == 0 {
+			return nil, nil
+		}
+		// Return the most recent build for this commit
+		return &build.Build{Organization: org, Pipeline: pipeline.Name, BuildNumber: builds[0].Number}, nil
 	}
 }
