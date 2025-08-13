@@ -73,3 +73,15 @@ func ResolveCurrentUser(ctx context.Context, f *factory.Factory) OptionsFn {
 		return nil
 	}
 }
+
+// ResolveCommit adds a commit filter to the build list options.
+// Provide a full 40-char SHA for precise matching; if a shorter value is passed,
+// the API behavior will determine whether it is matched by prefix.
+func ResolveCommit(commit string) OptionsFn {
+	return func(options *buildkite.BuildsListOptions) error {
+		if commit != "" && options.Commit == "" {
+			options.Commit = commit
+		}
+		return nil
+	}
+}

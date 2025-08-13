@@ -16,9 +16,9 @@ import (
 	"github.com/buildkite/cli/v3/pkg/cmd/factory"
 	"github.com/buildkite/cli/v3/pkg/output"
 	buildkite "github.com/buildkite/go-buildkite/v4"
+	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/pkg/browser"
 	"github.com/spf13/cobra"
-	"github.com/go-git/go-git/v5/plumbing"
 )
 
 func NewCmdBuildView(f *factory.Factory) *cobra.Command {
@@ -121,14 +121,11 @@ func NewCmdBuildView(f *factory.Factory) *cobra.Command {
 						fmt.Fprintf(cmd.ErrOrStderr(), "warning: could not resolve commit %q to a full SHA; results may not match\n", commit)
 					}
 				}
-				short := commit
-				if len(short) > 12 {
-					short = short[:12]
-				}
-				fmt.Fprintf(cmd.ErrOrStderr(), "Searching for build matching commit %s\n", short)
-				buildRes = append(buildRes, buildResolver.ResolveByCommit(f, pipelineRes.Resolve, commit, optionsResolver...))
+				fmt.Fprintf(cmd.ErrOrStderr(), "Searching for build matching commit %s\n", commit)
+				optionsResolver = append(optionsResolver, options.ResolveCommit(commit))
 			}
 
+			// Always add the generic resolver with whatever options have accumulated
 			fmt.Fprintln(cmd.ErrOrStderr(), "No specific build number provided; resolving latest matching build…")
 			buildRes = append(buildRes, buildResolver.ResolveBuildWithOpts(f, pipelineRes.Resolve, optionsResolver...))
 
