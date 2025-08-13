@@ -106,12 +106,21 @@ func NewCmdBuildView(f *factory.Factory) *cobra.Command {
 						commit = ref.Hash().String()
 					}
 				}
+				if commit == "" {
+					fmt.Fprintln(cmd.ErrOrStderr(), "warning: --head requested but HEAD commit could not be determined; skipping commit match")
+				}
 			}
 
 			if commit != "" {
+				short := commit
+				if len(short) > 12 {
+					short = short[:12]
+				}
+				fmt.Fprintf(cmd.ErrOrStderr(), "Searching for build matching commit %s\n", short)
 				buildRes = append(buildRes, buildResolver.ResolveByCommit(f, pipelineRes.Resolve, commit, optionsResolver...))
 			}
 
+			fmt.Fprintln(cmd.ErrOrStderr(), "No specific build number provided; resolving latest matching build…")
 			buildRes = append(buildRes, buildResolver.ResolveBuildWithOpts(f, pipelineRes.Resolve, optionsResolver...))
 
 			resolveOnce := func() (*bkbuild.Build, error) { return buildRes.Resolve(cmd.Context()) }
@@ -121,6 +130,7 @@ func NewCmdBuildView(f *factory.Factory) *cobra.Command {
 				return err
 			}
 			if bld == nil && wait {
+				fmt.Fprintln(cmd.ErrOrStderr(), "Waiting up to 30s for a matching build to appear…")
 				// wait up to ~30 seconds, polling every second
 				for i := 0; i < 30; i++ {
 					bld, err = resolveOnce()
