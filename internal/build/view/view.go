@@ -19,7 +19,7 @@ type ViewOptions struct {
 func (o *ViewOptions) Validate() error {
 	v := validation.New()
 	v.AddRule("Organization", validation.Required)
-	v.AddRule("Organization", validation.Slug)
+	// v.AddRule("Organization", validation.Slug)
 	v.AddRule("Pipeline", validation.Required)
 	v.AddRule("Pipeline", validation.Slug)
 
