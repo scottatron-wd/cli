@@ -1,0 +1,9 @@
+#!/bin/bash
+set -euo pipefail
+
+branch_name=$(git rev-parse --abbrev-ref HEAD)
+git_description=$(git describe --tags --dirty)
+
+version="${git_description}-${branch_name}"
+
+go build -ldflags="-X github.com/buildkite/cli/v3/internal/version.Version=${version}" -o ~/.local/bin/bk ./cmd/bk
